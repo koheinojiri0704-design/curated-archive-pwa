@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Private Archive</title>
+  <meta name="description" content="Encrypted personal mobile research archive" />
+  <meta name="theme-color" content="#F7F6F3" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Archive" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icon-180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- Discreet Lock Screen -->
+  <main id="lock-screen" class="lock-screen">
+    <section id="lock-card" class="lock-card" aria-label="Vault Lock">
+      <img src="./assets/icon-180.png" alt="Archive" class="lock-emblem" />
+      <h1 class="lock-title">Private Vault</h1>
+      <p class="lock-subtitle">閲覧するにはパスコードを入力してください</p>
+
+      <form id="unlock-form" autocomplete="off">
+        <div class="password-field-wrap">
+          <input
+            id="unlock-password"
+            class="password-input"
+            type="password"
+            inputmode="text"
+            enterkeyhint="done"
+            placeholder="パスコード / パスワード"
+            aria-label="パスコード"
+            required
+          />
+          <button
+            type="button"
+            id="toggle-pw-visibility"
+            class="toggle-visibility-btn"
+            aria-label="入力内容を表示切替"
+          >表示</button>
+        </div>
+        <button type="submit" id="unlock-submit-btn" class="btn-primary">ロック解除</button>
+      </form>
+
+      <button type="button" id="keypad-toggle-btn" class="keypad-toggle-btn">
+        数字キーパッドを表示 / 非表示
+      </button>
+
+      <div id="numeric-keypad" class="numeric-keypad hidden" aria-label="数字キーパッド">
+        <button type="button" class="keypad-key" data-key="1">1</button>
+        <button type="button" class="keypad-key" data-key="2">2</button>
+        <button type="button" class="keypad-key" data-key="3">3</button>
+        <button type="button" class="keypad-key" data-key="4">4</button>
+        <button type="button" class="keypad-key" data-key="5">5</button>
+        <button type="button" class="keypad-key" data-key="6">6</button>
+        <button type="button" class="keypad-key" data-key="7">7</button>
+        <button type="button" class="keypad-key" data-key="8">8</button>
+        <button type="button" class="keypad-key" data-key="9">9</button>
+        <button type="button" class="keypad-key keypad-action" data-key="clear">クリア</button>
+        <button type="button" class="keypad-key" data-key="0">0</button>
+        <button type="button" class="keypad-key keypad-action" data-key="back">⌫</button>
+      </div>
+
+      <p id="lock-error" class="lock-error" role="alert"></p>
+      <div id="lock-meta" class="lock-meta">同期確認中…</div>
+    </section>
+  </main>
+
+  <!-- Unlocked Portal Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="top-bar">
+      <div class="top-bar-inner">
+        <div class="top-bar-left">
+          <img src="./assets/icon-180.png" alt="" class="top-bar-mark" />
+          <h1 id="top-bar-title" class="page-title">ホーム</h1>
+        </div>
+        <div class="top-bar-actions">
+          <button type="button" id="lock-now-btn" class="icon-pill-btn">🔒 ロック</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="tab-content" class="main-content" aria-live="polite"></main>
+
+    <nav class="bottom-tabbar" aria-label="メインナビゲーション">
+      <button type="button" class="tab-btn active" data-tab="home">
+        <span class="tab-icon" aria-hidden="true">⌂</span>
+        <span>ホーム</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="tickle">
+        <span class="tab-icon" aria-hidden="true">✦</span>
+        <span>くすぐり</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="hands">
+        <span class="tab-icon" aria-hidden="true">▤</span>
+        <span>手・指</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="settings">
+        <span class="tab-icon" aria-hidden="true">⚙</span>
+        <span>設定</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Bottom Sheet Detail / Add Modal -->
+  <div id="sheet-backdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="sheet-panel" class="sheet-panel"></div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
