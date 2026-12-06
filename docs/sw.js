@@ -1,4 +1,4 @@
-const CACHE_VERSION = "archive-shell-v2";
+const CACHE_VERSION = "archive-shell-v4";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const SHELL_ASSETS = [
   "./css/styles.css",
   "./js/crypto.js",
   "./js/ui.js",
+  "./js/ranking.js",
   "./js/app.js",
   "./assets/icon-180.png",
   "./assets/icon-192.png",

@@ -78,10 +78,13 @@ def decrypt_vault(envelope: dict[str, Any], password: str) -> dict[str, Any]:
     return parsed
 
 
-def build_meta_payload(last_updated: str | None = None) -> dict[str, Any]:
+def build_meta_payload(
+    last_updated: str | None = None,
+    schema_version: int | None = None,
+) -> dict[str, Any]:
     ts = last_updated or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
-        "schemaVersion": SCHEMA_VERSION,
+        "schemaVersion": int(schema_version) if schema_version is not None else SCHEMA_VERSION,
         "lastUpdated": ts,
         "encrypted": True,
     }
@@ -103,7 +106,9 @@ def write_encrypted_vault(
     vault_path.write_text(json.dumps(envelope, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     last_updated = data.get("lastUpdated")
-    meta = build_meta_payload(last_updated if isinstance(last_updated, str) else None)
+    raw_sv = data.get("schemaVersion")
+    sv = int(raw_sv) if isinstance(raw_sv, (int, float)) else SCHEMA_VERSION
+    meta = build_meta_payload(last_updated if isinstance(last_updated, str) else None, schema_version=sv)
     meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 

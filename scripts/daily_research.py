@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -35,6 +36,7 @@ from validators import (
     deduplicate_hand_records,
     deduplicate_tickle_episodes,
     is_valid_http_url,
+    merge_profiles,
     validate_hand_record,
     validate_tickle_episode,
 )
@@ -71,6 +73,15 @@ WIKI_HAND_QUERIES = [
     '"手の大きさ" cm 女優 OR アイドル OR グラビア',
     '"中指の長さ" OR "手の長さ" cm モデル OR タレント',
 ]
+
+# 女性が男性をくすぐる（M男くすぐり等）作品の発見用（Wikipedia全文検索。成人向けは題名・出演者の事実のみ扱う）
+WIKI_MALE_WORK_QUERIES = [
+    '"M男くすぐり"',
+    '"くすぐり" "M男" 出演 女優',
+]
+
+MAX_PROFILE_LOOKUPS_PER_RUN = 12
+WIKI_REST_SUMMARY = "https://ja.wikipedia.org/api/rest_v1/page/summary/"
 
 CURATED_HAND_FEEDS = [
     "https://yosh1110-hand.blog.jp/index.rdf",
@@ -273,6 +284,8 @@ def run_gemini_research(
 
 【厳守条件】
 1. 数値（handLengthCm / middleFingerCm / handWidthCm / heightCm）は記事や本人発信・Wikipedia等に明記された実測値のみを入れてください。推測で数値を書かず、数値の記載がなければ null にしてください。
+   - 人差し指の長さのみ明記なら indexFingerCm、部位不明の「指の長さ」報告なら reportedFingerCm に入れてください。
+   - 数値が無く「手が大きい」「指が長い」等の定性的な発言・証言のみの場合に限り、保守的な下限目安 estimatedMinHandCm（手長, 17.5〜19.5）または estimatedMinFingerCm（中指, 7.5〜9.0）を入れ、根拠を必ず minBasis に書いてください（実測値がある場合は入れない）。
 2. 手袋・バッグ・ナイフ・マウス等の商品仕様や仏像サイズは絶対に含めないでください。
 3. 実在する検索結果のURLのみを `sourceUrl` に入れてください。
 4. 出力は以下のJSON配列のみを ```json ... ``` コードブロックで返してください（0件の場合は `[]`）。
@@ -285,6 +298,11 @@ def run_gemini_research(
     "heightCm": 170.0 or null,
     "handLengthCm": 19.4 or null,
     "middleFingerCm": 8.5 or null,
+    "indexFingerCm": null,
+    "reportedFingerCm": null,
+    "estimatedMinHandCm": null,
+    "estimatedMinFingerCm": null,
+    "minBasis": "下限目安を入れた場合のみ根拠（例: 本人が「手が大きい」と発言）",
     "handWidthCm": null,
     "sizeCategory": "large" | "small" | "average" | "balanced",
     "measurementMethod": "測定方法や文脈（例: 手首の付け根〜中指先 / 番組計測 / 定性的エピソード）",
@@ -292,6 +310,32 @@ def run_gemini_research(
     "sourceTitle": "記事タイトル",
     "sourceUrl": "https://...",
     "updatedAt": "{today_str}"
+  }}
+]"""
+
+    male_prompt = f"""今日は {today_str} です。Google検索を使って、日本の女優・セクシー女優・グラビアアイドル等の女性が「男性をくすぐる」内容の作品・番組・企画（くすぐりフェチ作品、M男くすぐり、男性へのくすぐり責め等）に **くすぐる側として出演** している情報を調査してください。{topic_focus}
+
+【厳守条件】
+1. 作品の題名・レーベル/配信元・出演者・年が公式サイトやWikipedia等で確認できるものだけを対象にし、性的な描写や露骨な表現は一切書かないでください（題名と事実のみ）。
+2. 女性が「くすぐられる側」の作品は絶対に含めないでください。
+3. 実在する検索結果のURLのみ `sourceUrl` に記載し、推測・創作しないでください。
+4. 出力は次のJSON配列のみを ```json ... ``` で返してください（0件なら `[]`）。
+
+[
+  {{
+    "celebrity": "出演女性名",
+    "profession": "セクシー女優 / 女優 / グラドル 等",
+    "roleVerified": "active_tickler",
+    "genre": "male_target_work",
+    "targetGender": "male",
+    "target": "男性（M男）",
+    "quote": "作品題名や公式紹介文の短い引用（露骨な表現は除く）",
+    "summary": "「〜で男性をくすぐる側として出演」程度の中立な要約（40〜120字）",
+    "media": "レーベル・配信元・番組名",
+    "publishedDate": "YYYY-MM-DD",
+    "sourceTitle": "ページタイトル",
+    "sourceUrl": "https://...",
+    "tags": ["男性くすぐり", "作品"]
   }}
 ]"""
 
@@ -305,6 +349,16 @@ def run_gemini_research(
         try:
             t_items, t_urls, _ = _gemini_grounded_query(api_key, candidate_model, tickle_prompt)
             h_items, h_urls, _ = _gemini_grounded_query(api_key, candidate_model, hand_prompt)
+            try:
+                m_items, m_urls, _ = _gemini_grounded_query(api_key, candidate_model, male_prompt)
+            except Exception as m_exc:
+                m_items, m_urls = [], set()
+                notes.append(f"Gemini male-work query failed: {type(m_exc).__name__}")
+            for m_item in m_items:
+                m_item["genre"] = "male_target_work"
+                m_item["targetGender"] = "male"
+            t_items = list(t_items) + list(m_items)
+            t_urls = set(t_urls) | set(m_urls)
             tickle_raw = t_items
             hand_raw = h_items
             tickle_grounding = t_urls
@@ -483,6 +537,35 @@ def run_free_fallback_research(custom_topic: str = "") -> tuple[list[dict[str, A
     except Exception as exc:
         notes.append(f"Tickle RSS skipped/error: {type(exc).__name__}")
 
+    # 1b. Wikipedia: 女性が男性をくすぐる（M男くすぐり）作品の出演情報
+    try:
+        w_male = WIKI_MALE_WORK_QUERIES[day_idx % len(WIKI_MALE_WORK_QUERIES)]
+        for row in _fetch_wikipedia_search(w_male):
+            text = f"{row['title']} {row['snippet']}"
+            if not (re.search(r"くすぐ", text) and re.search(r"M男|男性", text)):
+                continue
+            if METAPHOR_PATTERNS.search(text) or FICTION_OR_PRODUCT_KEYWORDS.search(text):
+                continue
+            tickle_candidates.append({
+                "id": _make_id("tk", row["title"], row["url"]),
+                "celebrity": row["title"],
+                "profession": "Wikipedia記載の出演者",
+                "roleVerified": "active_tickler",
+                "genre": "male_target_work",
+                "targetGender": "male",
+                "target": "男性（M男）",
+                "quote": row["snippet"][:120],
+                "summary": f"Wikipediaの出演作品欄に、男性をくすぐる内容（M男くすぐり）の作品記載あり。{row['snippet'][:80]}",
+                "media": "Wikipedia（出演作品記載）",
+                "publishedDate": today_str,
+                "discoveredAt": today_str,
+                "sourceTitle": f"{row['title']} - Wikipedia",
+                "sourceUrl": row["url"],
+                "tags": ["男性くすぐり", "作品", "RSS自動収集"],
+            })
+    except Exception as exc:
+        notes.append(f"Wikipedia male-work search skipped/error: {type(exc).__name__}")
+
     # 2. Google News RSS (Hands)
     h_query = f"{custom_topic} 手の大きさ OR 指の長さ" if custom_topic else HAND_RSS_QUERIES[day_idx % len(HAND_RSS_QUERIES)]
     try:
@@ -593,6 +676,62 @@ def run_free_fallback_research(custom_topic: str = "") -> tuple[list[dict[str, A
     return tickle_candidates, hand_candidates, notes
 
 
+def fetch_wikipedia_thumbnail(name: str) -> dict[str, str] | None:
+    """Portrait from the person's own Wikipedia article (REST summary). Returns None unless title == name."""
+    try:
+        url = WIKI_REST_SUMMARY + urllib.parse.quote(name, safe="")
+        data = json.loads(_http_get_text(url, timeout=12))
+    except Exception:
+        return None
+    if str(data.get("title") or "").strip() != name or data.get("type") != "standard":
+        return None
+    thumb = (data.get("thumbnail") or {}).get("source")
+    if not thumb:
+        return None
+    page = ((data.get("content_urls") or {}).get("desktop") or {}).get("page") or (
+        f"https://ja.wikipedia.org/wiki/{urllib.parse.quote(name)}"
+    )
+    return {"photoUrl": thumb, "photoCreditUrl": page, "photoCredit": f"{name} - Wikipedia"}
+
+
+def build_profile_candidates(
+    hands: list[dict[str, Any]],
+    tickle: list[dict[str, Any]],
+    existing_profiles: dict[str, dict[str, Any]],
+    notes: list[str],
+) -> dict[str, dict[str, Any]]:
+    """Portraits (Wikipedia only) + hand-source pages as hand-photo links for newly validated records."""
+    candidates: dict[str, dict[str, Any]] = {}
+    for rec in hands:
+        name = str(rec.get("celebrity") or "").split("（")[0].strip()
+        url = str(rec.get("sourceUrl") or "").strip()
+        if not name or not is_valid_http_url(url):
+            continue
+        host = urllib.parse.urlparse(url).netloc
+        candidates.setdefault(name, {}).setdefault("handPhotoLinks", []).append(
+            {"label": f"手元の情報・出典（{host}）", "url": url}
+        )
+    for rec in tickle:
+        name = str(rec.get("celebrity") or "").split("（")[0].strip()
+        if name:
+            candidates.setdefault(name, {})
+
+    lookups = 0
+    for name in list(candidates):
+        if (existing_profiles.get(name) or {}).get("photoUrl"):
+            continue
+        if lookups >= MAX_PROFILE_LOOKUPS_PER_RUN:
+            break
+        lookups += 1
+        time.sleep(1.1)  # Wikipedia REST rate limit
+        thumb = fetch_wikipedia_thumbnail(name)
+        if thumb:
+            candidates[name].update(thumb)
+    if lookups:
+        notes.append(f"Profile photo lookups: {lookups}")
+    return candidates
+
+
 def run_pipeline(
     vault_path: Path = DEFAULT_VAULT_PATH,
     meta_path: Path = DEFAULT_META_PATH,
@@ -656,6 +795,14 @@ def run_pipeline(
     merged_tickle, added_tickle = deduplicate_tickle_episodes(existing_tickle, valid_tickle)
     merged_hands, added_hands = deduplicate_hand_records(existing_hands, valid_hands)
 
+    profile_candidates = build_profile_candidates(
+        valid_hands, valid_tickle, vault.get("profiles") or {}, notes
+    )
+    merged_profiles, added_profiles = merge_profiles(vault.get("profiles") or {}, profile_candidates)
+    vault["profiles"] = merged_profiles
+    vault.setdefault("watchlist", [])
+    vault["schemaVersion"] = max(int(vault.get("schemaVersion") or 1), 2)
+
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     vault["tickleEpisodes"] = merged_tickle
     vault["handRecords"] = merged_hands
@@ -668,6 +815,7 @@ def run_pipeline(
         "addedTickle": added_tickle,
         "addedHands": added_hands,
         "filteredOut": filtered_out,
+        "updatedProfiles": added_profiles,
         "status": "ok",
         "note": "; ".join(notes[:4]) if notes else "定時リサーチ完了",
     }

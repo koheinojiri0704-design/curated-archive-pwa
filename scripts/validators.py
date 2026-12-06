@@ -33,7 +33,8 @@ ACTIVE_FEMALE_TICKLER_HINTS = re.compile(
     r"くすぐったり|くすぐりながら|"
     r"こちょこちょ(?:し|する|攻撃|のけい|の刑)|"
     r"に乗(?:って|り)(?:くすぐ|こちょこちょ)|"
-    r"メンバーをくすぐ|後輩をくすぐ|共演者をくすぐ"
+    r"メンバーをくすぐ|後輩をくすぐ|共演者をくすぐ|"
+    r"M男(?:を|へ|に)?(?:の)?くすぐ|男性(?:を|へ)くすぐ|男(?:を|の子を)くすぐ"
     r")"
 )
 
@@ -53,6 +54,10 @@ HAND_PRODUCT_SPEC_KEYWORDS = re.compile(
     r"デッサン人形|ハンドマネキン|マネキン|洗車用|作業用モデル|防寒"
     r")"
 )
+
+ALLOWED_GENRES = {"general", "male_target_work"}
+MALE_TARGET_HINTS = re.compile(r"(?:M男|男性|男優|男をくすぐ|男の子を)")
+PHOTO_HOSTS = {"upload.wikimedia.org", "thumb.wikimedia.org"}
 
 URL_RE = re.compile(r"^https?://[^\s<>\"']+$", re.IGNORECASE)
 
@@ -99,6 +104,18 @@ def validate_tickle_episode(item: dict[str, Any]) -> tuple[bool, str]:
         return False, "role_not_active_tickler"
 
     combined = " ".join([celebrity, summary, quote, target, str(item.get("sourceTitle") or ""), source_url])
+
+    genre = str(item.get("genre") or "general").strip()
+    if genre not in ALLOWED_GENRES:
+        return False, "unknown_genre"
+    if genre == "male_target_work":
+        # Female performer tickling a male (e.g. M男くすぐり titles listed in public filmographies)
+        if "くすぐ" not in combined or not MALE_TARGET_HINTS.search(combined):
+            return False, "male_target_work_without_evidence"
+        if str(item.get("targetGender") or "male") != "male":
+            return False, "male_target_work_target_mismatch"
+        item["targetGender"] = "male"
+    item["genre"] = genre
 
     if FICTION_OR_PRODUCT_KEYWORDS.search(combined):
         return False, "fiction_or_toy_rejected"
@@ -149,6 +166,10 @@ def validate_hand_record(item: dict[str, Any]) -> tuple[bool, str]:
     middle_len = _to_float_or_none(item.get("middleFingerCm"))
     hand_width = _to_float_or_none(item.get("handWidthCm"))
     height_cm = _to_float_or_none(item.get("heightCm"))
+    min_hand = _to_float_or_none(item.get("estimatedMinHandCm"))
+    min_finger = _to_float_or_none(item.get("estimatedMinFingerCm"))
+    index_len = _to_float_or_none(item.get("indexFingerCm"))
+    reported_finger = _to_float_or_none(item.get("reportedFingerCm"))
 
     if hand_len is not None and not (13.0 <= hand_len <= 23.0):
         return False, "hand_length_out_of_range"
@@ -158,14 +179,115 @@ def validate_hand_record(item: dict[str, Any]) -> tuple[bool, str]:
         return False, "hand_width_out_of_range"
     if height_cm is not None and not (135.0 <= height_cm <= 195.0):
         return False, "height_out_of_range"
+    if min_hand is not None and not (15.0 <= min_hand <= 23.0):
+        return False, "min_hand_out_of_range"
+    if min_finger is not None and not (6.0 <= min_finger <= 11.5):
+        return False, "min_finger_out_of_range"
+    if index_len is not None and not (5.0 <= index_len <= 10.0):
+        return False, "index_finger_out_of_range"
+    if reported_finger is not None and not (5.5 <= reported_finger <= 11.5):
+        return False, "reported_finger_out_of_range"
+
+    # A lower-bound estimate is only credible when its basis is stated, and never overrides a measurement.
+    if (min_hand is not None or min_finger is not None) and not str(item.get("minBasis") or "").strip():
+        return False, "min_estimate_without_basis"
+    if hand_len is not None:
+        min_hand = None
+    if middle_len is not None:
+        min_finger = None
 
     item["handLengthCm"] = hand_len
     item["middleFingerCm"] = middle_len
     item["handWidthCm"] = hand_width
     item["heightCm"] = height_cm
+    item["estimatedMinHandCm"] = min_hand
+    item["estimatedMinFingerCm"] = min_finger
+    item["indexFingerCm"] = index_len
+    item["reportedFingerCm"] = reported_finger
     item["verifiedNumeric"] = bool(hand_len is not None or middle_len is not None)
+    item["precision"] = hand_precision(item)
 
     return True, "ok"
+
+
+def hand_precision(item: dict[str, Any]) -> str:
+    """measured (実測) > reported (二次情報の報告値) > min_estimate (下限目安) > qualitative."""
+    if item.get("handLengthCm") is not None or item.get("middleFingerCm") is not None:
+        return "measured"
+    if item.get("indexFingerCm") is not None or item.get("reportedFingerCm") is not None:
+        return "reported"
+    if item.get("estimatedMinHandCm") is not None or item.get("estimatedMinFingerCm") is not None:
+        return "min_estimate"
+    return "qualitative"
+
+
+def is_usable_photo_url(url: str) -> bool:
+    """Only openly licensed Wikimedia-hosted portraits are accepted as celebrity photos."""
+    if not is_valid_http_url(url):
+        return False
+    parsed = urlparse(url.strip())
+    if parsed.scheme != "https" or parsed.netloc not in PHOTO_HOSTS:
+        return False
+    low = url.lower().split("?")[0]
+    return not ("logo" in low or low.endswith(".svg") or low.endswith(".svg.png"))
+
+
+def sanitize_profile(profile: dict[str, Any]) -> dict[str, Any]:
+    """Keep only well-formed profile fields (photo, hand-photo links, verified traits)."""
+    out: dict[str, Any] = {}
+    photo = str(profile.get("photoUrl") or "").strip()
+    if is_usable_photo_url(photo):
+        out["photoUrl"] = photo
+        credit_url = str(profile.get("photoCreditUrl") or "").strip()
+        if is_valid_http_url(credit_url):
+            out["photoCreditUrl"] = credit_url
+        out["photoCredit"] = str(profile.get("photoCredit") or "Wikipedia / Wikimedia Commons")
+    links = []
+    for link in profile.get("handPhotoLinks") or []:
+        if isinstance(link, dict) and is_valid_http_url(str(link.get("url") or "")) and link.get("label"):
+            links.append({"label": str(link["label"]), "url": str(link["url"]).strip()})
+    if links:
+        out["handPhotoLinks"] = links
+    hand_photo = str(profile.get("handPhotoUrl") or "").strip()
+    if is_valid_http_url(hand_photo):
+        out["handPhotoUrl"] = hand_photo
+    traits = [str(t) for t in (profile.get("traits") or []) if str(t).strip()]
+    if traits:
+        out["traits"] = traits[:4]
+    if profile.get("isGroup"):
+        out["isGroup"] = True
+    return out
+
+
+def merge_profiles(
+    existing: dict[str, dict[str, Any]],
+    candidates: dict[str, dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], int]:
+    """Add missing photo/hand-photo/trait info without ever overwriting verified existing values."""
+    merged = {k: dict(v) for k, v in (existing or {}).items()}
+    changed = 0
+    for name, cand in (candidates or {}).items():
+        clean = sanitize_profile(cand)
+        if not clean:
+            continue
+        cur = merged.setdefault(name, {})
+        before = dict(cur)
+        for key, val in clean.items():
+            if key == "handPhotoLinks":
+                known = {x["url"] for x in cur.get("handPhotoLinks", [])}
+                extra = [x for x in val if x["url"] not in known]
+                if extra:
+                    cur["handPhotoLinks"] = cur.get("handPhotoLinks", []) + extra
+            elif key == "traits":
+                known_t = set(cur.get("traits", []))
+                extra_t = [t for t in val if t not in known_t]
+                if extra_t:
+                    cur["traits"] = (cur.get("traits", []) + extra_t)[:4]
+            elif key not in cur:
+                cur[key] = val
+        if cur != before:
+            changed += 1
+    return merged, changed
 
 
 def deduplicate_tickle_episodes(
@@ -229,7 +351,10 @@ def deduplicate_hand_records(
         idx = by_name[key]
         cur = merged[idx]
         upgraded = False
-        for field in ("handLengthCm", "middleFingerCm", "handWidthCm", "heightCm"):
+        for field in (
+            "handLengthCm", "middleFingerCm", "handWidthCm", "heightCm",
+            "estimatedMinHandCm", "estimatedMinFingerCm", "indexFingerCm", "reportedFingerCm",
+        ):
             if cur.get(field) is None and cand.get(field) is not None:
                 cur[field] = cand[field]
                 upgraded = True
@@ -237,6 +362,11 @@ def deduplicate_hand_records(
             cur["verifiedNumeric"] = bool(
                 cur.get("handLengthCm") is not None or cur.get("middleFingerCm") is not None
             )
+            if cur.get("handLengthCm") is not None:
+                cur["estimatedMinHandCm"] = None
+            if cur.get("middleFingerCm") is not None:
+                cur["estimatedMinFingerCm"] = None
+            cur["precision"] = hand_precision(cur)
             if cand.get("measurementMethod") and not cur.get("measurementMethod"):
                 cur["measurementMethod"] = cand["measurementMethod"]
             if cand.get("episode") and cand["episode"] not in cur.get("episode", ""):

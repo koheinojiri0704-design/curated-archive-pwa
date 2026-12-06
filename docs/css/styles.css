@@ -539,12 +539,14 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 11px;
-  border-radius: var(--radius-pill);
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: 12px;
   background: var(--accent-soft);
   color: var(--accent);
   font-size: 0.78rem;
   font-weight: 600;
+  line-height: 1.5;
   margin-bottom: 12px;
 }
 
@@ -965,7 +967,7 @@ a:hover {
   -webkit-backdrop-filter: blur(20px);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
 }
 
 .tab-btn {
@@ -1098,4 +1100,297 @@ a:hover {
   .sheet-handle {
     display: none;
   }
+}
+
+/* ================= v2: portraits, precision badges, aptitude matrix ================= */
+.tab-btn span:last-child {
+  white-space: nowrap;
+}
+
+.avatar {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.avatar-md {
+  width: 44px;
+  height: 44px;
+}
+
+.avatar-lg {
+  width: 56px;
+  height: 56px;
+}
+
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  display: block;
+}
+
+.avatar-mono {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: 1.15rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.avatar > .avatar-mono {
+  width: 100%;
+  height: 100%;
+}
+
+.avatar-lg.avatar-mono,
+.avatar-lg > .avatar-mono {
+  font-size: 1.45rem;
+}
+
+.card-header-main {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: 1;
+  min-width: 0;
+}
+
+.card-header-main > div {
+  min-width: 0;
+}
+
+.sheet-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet-title-row > div {
+  min-width: 0;
+}
+
+.badge-work {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.badge-min {
+  background: transparent;
+  color: var(--gold);
+  border: 1px dashed var(--gold);
+}
+
+.rank-value-min {
+  color: var(--gold);
+}
+
+.min-basis {
+  margin: 6px 0 0;
+  font-size: 0.76rem;
+  line-height: 1.55;
+  color: var(--ink-muted);
+}
+
+.legend-line {
+  margin: 4px 2px 10px;
+  font-size: 0.76rem;
+  line-height: 1.6;
+  color: var(--ink-muted);
+}
+
+.btn-on {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+
+/* Aptitude matrix */
+.apt-matrix {
+  display: grid;
+  grid-template-columns: max-content repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 16px;
+}
+
+.apt-cell {
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+
+.apt-head {
+  display: grid;
+  place-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.apt-side {
+  justify-items: start;
+  padding-right: 4px;
+  font-size: 0.7rem;
+}
+
+.apt-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 8px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.apt-pick.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.apt-pick-name {
+  max-width: 100%;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.apt-pick-score {
+  font-family: var(--font-num);
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.apt-selected {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 14px 2px 12px;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
+.apt-selected strong {
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+
+/* Mini 3x3 in detail sheets */
+.mini-matrix {
+  display: grid;
+  grid-template-columns: max-content repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 8px 0 4px;
+}
+
+.mm-cell {
+  display: grid;
+  place-items: center;
+  min-height: 30px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+}
+
+.mm-head {
+  font-weight: 700;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.mm-side {
+  justify-items: start;
+  padding-right: 6px;
+}
+
+.mm-score {
+  font-family: var(--font-num);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) calc(var(--heat) * 0.42), var(--surface-muted));
+}
+
+.sheet-section-title,
+.hand-photo-title {
+  margin: 18px 0 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.hand-photo-block {
+  margin-top: 4px;
+}
+
+.hand-photo-card {
+  display: block;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: inherit;
+  text-decoration: none;
+}
+
+.hand-photo-img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  object-position: center;
+}
+
+.hand-photo-cap {
+  display: block;
+  padding: 6px 10px;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
+.hand-link-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.hand-link {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
+.photo-credit {
+  margin: 12px 0 0;
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+}
+
+.photo-credit a {
+  color: inherit;
+}
+
+.segmented-control[aria-label="スタイル"],
+.segmented-control[aria-label="部位"] {
+  grid-template-columns: repeat(3, 1fr);
 }

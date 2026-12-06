@@ -1,6 +1,8 @@
 import { decryptVault } from "./crypto.js";
+import { baseName, buildAptitude } from "./ranking.js";
 import {
   formatDateJp,
+  renderAptitudeTab,
   renderAddCustomSheet,
   renderDetailSheet,
   renderHandsTab,
@@ -18,6 +20,7 @@ const TAB_TITLES = {
   home: "ホーム",
   tickle: "くすぐり",
   hands: "手・指ランキング",
+  aptitude: "適性ランク",
   settings: "設定・ログ",
 };
 
@@ -31,6 +34,9 @@ const appState = {
   handMetric: "handLength",
   handSortOrder: "desc",
   qualFilter: "all",
+  aptStyle: "sawasawa",
+  aptZone: "armpit",
+  includeMin: true,
   compareOpen: false,
   userHandCm: 17.1,
   userFingerCm: 7.3,
@@ -167,6 +173,12 @@ function renderActiveTab() {
   const container = document.getElementById("tab-content");
   const mergedTickle = getMergedTickle();
   const mergedHands = getMergedHands();
+  const profiles = appState.vault.profiles || {};
+  const aptEntries = buildAptitude({
+    handRecords: mergedHands,
+    tickleEpisodes: mergedTickle,
+    profiles,
+  });
 
   if (appState.activeTab === "home") {
     container.innerHTML = renderHomeTab({
@@ -175,19 +187,25 @@ function renderActiveTab() {
       mergedHands,
       installTipDismissed: appState.installTipDismissed,
       bookmarks: appState.bookmarks,
+      profiles,
+      aptEntries,
     });
   } else if (appState.activeTab === "tickle") {
     container.innerHTML = renderTickleTab({
       mergedTickle,
       state: appState,
       bookmarks: appState.bookmarks,
+      profiles,
     });
   } else if (appState.activeTab === "hands") {
     container.innerHTML = renderHandsTab({
       vault: appState.vault,
       mergedHands,
       state: appState,
+      profiles,
     });
+  } else if (appState.activeTab === "aptitude") {
+    container.innerHTML = renderAptitudeTab({ entries: aptEntries, state: appState, profiles });
   } else if (appState.activeTab === "settings") {
     container.innerHTML = renderSettingsTab({
       vault: appState.vault,
@@ -362,6 +380,35 @@ function wireEvents() {
       return;
     }
 
+    const aptStyleBtn = e.target.closest("[data-apt-style]");
+    if (aptStyleBtn) {
+      appState.aptStyle = aptStyleBtn.dataset.aptStyle;
+      renderActiveTab();
+      return;
+    }
+
+    const aptZoneBtn = e.target.closest("[data-apt-zone]");
+    if (aptZoneBtn) {
+      appState.aptZone = aptZoneBtn.dataset.aptZone;
+      renderActiveTab();
+      return;
+    }
+
+    const aptCellBtn = e.target.closest("[data-apt-cell]");
+    if (aptCellBtn) {
+      const [style, zone] = String(aptCellBtn.dataset.aptCell).split(":");
+      appState.aptStyle = style;
+      appState.aptZone = zone;
+      renderActiveTab();
+      return;
+    }
+
+    if (e.target.closest("#toggle-include-min")) {
+      appState.includeMin = !appState.includeMin;
+      renderActiveTab();
+      return;
+    }
+
     if (e.target.id === "toggle-hand-sort") {
       appState.handSortOrder = appState.handSortOrder === "desc" ? "asc" : "desc";
       renderActiveTab();
@@ -406,9 +453,24 @@ function wireEvents() {
     if (card) {
       const type = card.dataset.detailType;
       const id = card.dataset.id;
+      const profiles = appState.vault?.profiles || {};
+      const aptEntries = buildAptitude({
+        handRecords: getMergedHands(),
+        tickleEpisodes: getMergedTickle(),
+        profiles,
+      });
+      if (type === "celeb") {
+        const entry = aptEntries.find((en) => en.name === id);
+        if (entry) openSheet(renderDetailSheet("celeb", entry, { profile: entry.profile, entry }));
+        return;
+      }
       const list = type === "tickle" ? getMergedTickle() : getMergedHands();
       const found = list.find((item) => item.id === id);
-      if (found) openSheet(renderDetailSheet(type, found));
+      if (found) {
+        const name = baseName(found.celebrity);
+        const entry = aptEntries.find((en) => en.name === name) || null;
+        openSheet(renderDetailSheet(type, found, { profile: profiles[name] || null, entry }));
+      }
     }
   });
 
@@ -555,6 +617,27 @@ function wireEvents() {
   });
 
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+
+  // Graceful image fallbacks (portraits -> monogram, hand photos -> hidden)
+  document.addEventListener(
+    "error",
+    (e) => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement)) return;
+      if (img.classList.contains("avatar-img")) {
+        const span = document.createElement("span");
+        span.className = "avatar-mono";
+        span.setAttribute("aria-hidden", "true");
+        span.textContent = img.dataset.avatarInitial || "•";
+        img.replaceWith(span);
+      } else if (img.classList.contains("hand-photo-img")) {
+        const card = img.closest(".hand-photo-card");
+        if (card) card.classList.add("hidden");
+        else img.classList.add("hidden");
+      }
+    },
+    true,
+  );
 }
 
 function registerServiceWorker() {

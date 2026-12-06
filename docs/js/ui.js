@@ -1,3 +1,15 @@
+import {
+  STYLES,
+  ZONES,
+  baseName,
+  fingerValue,
+  handValue,
+  precisionLabel,
+  precisionOf,
+  rankCell,
+  rankOverall,
+} from "./ranking.js";
+
 export function escapeHtml(value) {
   if (value === null || value === undefined) return "";
   return String(value)
@@ -42,8 +54,34 @@ export function formatShortDate(dateStr) {
   return escapeHtml(dateStr);
 }
 
+/** Portrait avatar with monogram fallback (img errors are swapped to the monogram in app.js). */
+export function avatarHtml(name, profiles, size = "md") {
+  const base = baseName(name);
+  const profile = (profiles || {})[base];
+  const initial = escapeHtml(Array.from(base)[0] || "?");
+  const url = profile && safeHttpUrl(profile.photoUrl);
+  if (url) {
+    return `<span class="avatar avatar-${size}" data-initial="${initial}"><img class="avatar-img" src="${escapeHtml(url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-avatar-initial="${initial}" /></span>`;
+  }
+  return `<span class="avatar avatar-${size} avatar-mono" aria-hidden="true">${initial}</span>`;
+}
+
+function precisionBadge(rec) {
+  const p = precisionOf(rec);
+  if (p === "none") return "";
+  const cls = { measured: "badge-success", reported: "badge-accent", min: "badge-min", qualitative: "" }[p] || "";
+  return `<span class="badge ${cls}">${escapeHtml(precisionLabel(p))}</span>`;
+}
+
+function valueText(v, digits = 1) {
+  if (!v) return "—";
+  const pre = v.kind === "min" ? "≥ " : v.kind === "converted" ? "≈ " : "";
+  return `${pre}${v.cm.toFixed(digits)} cm`;
+}
+
 function sizeCategoryLabel(cat) {
   const map = {
+    long_fingers: "指長め",
     large: "大きめ",
     small: "小さめ",
     average: "平均付近",
@@ -58,11 +96,12 @@ function modeLabel(mode) {
     gemini_plus_rss_fallback: "Gemini + RSSフォールバック",
     rss_wiki_fallback: "RSS + Wikipedia",
     initial_verified_curation: "初期検証シード",
+    v2_curation: "v2検証キュレーション",
   };
   return map[mode] || mode || "自動リサーチ";
 }
 
-function renderTickleCard(item, isSaved) {
+function renderTickleCard(item, isSaved, profiles) {
   const safeUrl = safeHttpUrl(item.sourceUrl);
   const customBadge = item.isCustom
     ? `<span class="badge badge-success">マイ追加</span>`
@@ -75,11 +114,13 @@ function renderTickleCard(item, isSaved) {
   return `
     <article class="card episode-card" data-detail-type="tickle" data-id="${escapeHtml(item.id)}" tabindex="0" role="button">
       <div class="card-header-row">
-        <div>
+        ${avatarHtml(item.celebrity, profiles, "md")}
+        <div class="card-header-main">
           <h3 class="celebrity-name">${escapeHtml(item.celebrity)}</h3>
           <div class="badge-row">
             <span class="badge">${escapeHtml(item.profession || "芸能人")}</span>
             <span class="badge badge-accent">相手: ${escapeHtml(item.target || "共演者・周囲")}</span>
+            ${item.genre === "male_target_work" ? `<span class="badge badge-work">男性くすぐり作品</span>` : ""}
             ${customBadge}
             ${tagsHtml}
           </div>
@@ -106,7 +147,7 @@ function renderTickleCard(item, isSaved) {
   `;
 }
 
-export function renderHomeTab({ vault, mergedTickle, mergedHands, installTipDismissed, bookmarks }) {
+export function renderHomeTab({ vault, mergedTickle, mergedHands, installTipDismissed, bookmarks, profiles, aptEntries }) {
   const benchmarks = vault.benchmarks || {};
   const numericCount = mergedHands.filter(
     (h) => (h.handLengthCm !== null && h.handLengthCm !== undefined) ||
@@ -165,7 +206,32 @@ export function renderHomeTab({ vault, mergedTickle, mergedHands, installTipDism
       <h2 class="section-heading">注目の「くすぐる側」ピックアップ</h2>
       <button type="button" class="source-link" data-jump-tab="tickle">すべて見る →</button>
     </div>
-    ${latestTickles.map((item) => renderTickleCard(item, Boolean(bookmarks && bookmarks.has(item.id)))).join("")}
+    ${latestTickles.map((item) => renderTickleCard(item, Boolean(bookmarks && bookmarks.has(item.id)), profiles)).join("")}
+
+    <div class="section-heading-row">
+      <h2 class="section-heading">総合適性ランキング TOP3</h2>
+      <button type="button" class="source-link" data-jump-tab="aptitude">9パターン別 →</button>
+    </div>
+    ${rankOverall(aptEntries || [])
+      .slice(0, 3)
+      .map(
+        (e, i) => `
+      <article class="card rank-card" data-detail-type="celeb" data-id="${escapeHtml(e.name)}" tabindex="0" role="button">
+        <div class="rank-row">
+          <div class="rank-medal rank-${i + 1}">${i + 1}</div>
+          ${avatarHtml(e.name, profiles, "md")}
+          <div class="rank-info">
+            <h3 class="celebrity-name">${escapeHtml(e.name)}</h3>
+            <div class="badge-row">${precisionBadge(e.hand)}<span class="badge">くすぐる実績 ${e.tickleCount}件</span></div>
+          </div>
+          <div class="rank-metric-col">
+            <div class="rank-value">${e.overall} pt</div>
+            <div class="rank-delta">9パターン平均</div>
+          </div>
+        </div>
+      </article>`
+      )
+      .join("")}
 
     <div class="section-heading-row">
       <h2 class="section-heading">手の大きさ トップ実測値</h2>
@@ -180,6 +246,7 @@ export function renderHomeTab({ vault, mergedTickle, mergedHands, installTipDism
         <article class="card rank-card" data-detail-type="hand" data-id="${escapeHtml(item.id)}" tabindex="0" role="button">
           <div class="rank-row">
             <div class="rank-medal rank-${i + 1}">${i + 1}</div>
+            ${avatarHtml(item.celebrity, profiles, "md")}
             <div class="rank-info">
               <h3 class="celebrity-name">${escapeHtml(item.celebrity)}</h3>
               <div class="badge-row">
@@ -199,9 +266,10 @@ export function renderHomeTab({ vault, mergedTickle, mergedHands, installTipDism
   `;
 }
 
-export function renderTickleTab({ mergedTickle, state, bookmarks }) {
+export function renderTickleTab({ mergedTickle, state, bookmarks, profiles }) {
   const chips = [
     { key: "all", label: "すべて" },
+    { key: "male_work", label: "男性くすぐり・動画" },
     { key: "ラジオ", label: "ラジオ" },
     { key: "TV・配信", label: "TV・配信" },
     { key: "発言・セリフ", label: "発言・セリフ" },
@@ -212,7 +280,8 @@ export function renderTickleTab({ mergedTickle, state, bookmarks }) {
   const q = (state.tickleSearch || "").trim().toLowerCase();
   const filtered = mergedTickle.filter((item) => {
     if (state.tickleFilter === "saved" && !bookmarks.has(item.id)) return false;
-    if (state.tickleFilter !== "all" && state.tickleFilter !== "saved") {
+    if (state.tickleFilter === "male_work" && item.genre !== "male_target_work") return false;
+    if (state.tickleFilter !== "all" && state.tickleFilter !== "saved" && state.tickleFilter !== "male_work") {
       const tagMatch = (item.tags || []).some((t) => t.includes(state.tickleFilter));
       const mediaMatch = String(item.media || "").includes(state.tickleFilter);
       if (!tagMatch && !mediaMatch) return false;
@@ -235,7 +304,7 @@ export function renderTickleTab({ mergedTickle, state, bookmarks }) {
   });
 
   return `
-    <div class="reassurance-strip">✓ 女性が「くすぐる側」のみ厳選収録</div>
+    <div class="reassurance-strip">✓ 女性が「くすぐる側」のみ厳選（男性をくすぐる作品を含む）</div>
     <div class="search-box-wrap">
       <input
         id="tickle-search"
@@ -260,13 +329,13 @@ export function renderTickleTab({ mergedTickle, state, bookmarks }) {
     </div>
     ${
       filtered.length
-        ? filtered.map((item) => renderTickleCard(item, bookmarks.has(item.id))).join("")
+        ? filtered.map((item) => renderTickleCard(item, bookmarks.has(item.id), profiles)).join("")
         : `<div class="empty-state">該当するエピソードがありません。検索条件を変更してください。</div>`
     }
   `;
 }
 
-export function renderHandsTab({ vault, mergedHands, state }) {
+export function renderHandsTab({ vault, mergedHands, state, profiles }) {
   const benchmarks = vault.benchmarks || {
     handLengthAvgCm: 17.1,
     middleFingerAvgCm: 7.3,
@@ -295,12 +364,15 @@ export function renderHandsTab({ vault, mergedHands, state }) {
     const maxScale = isHand ? 22.0 : 10.5;
     const userVal = isHand ? Number(state.userHandCm || 17.1) : Number(state.userFingerCm || 7.3);
 
+    const includeMin = state.includeMin !== false;
     const rows = mergedHands
-      .filter((h) => typeof h[field] === "number")
-      .sort((a, b) => (isDesc ? b[field] - a[field] : a[field] - b[field]));
+      .map((h) => ({ h, v: isHand ? handValue(h, includeMin) : fingerValue(h, includeMin) }))
+      .filter((r) => r.v)
+      .sort((a, b) => (isDesc ? b.v.cm - a.v.cm : a.v.cm - b.v.cm));
 
-    const higherCount = rows.filter((r) => r[field] > userVal).length;
-    const lowerCount = rows.filter((r) => r[field] < userVal).length;
+    const measuredRows = rows.filter((r) => r.v.kind === "measured");
+    const higherCount = measuredRows.filter((r) => r.v.cm > userVal).length;
+    const lowerCount = measuredRows.filter((r) => r.v.cm < userVal).length;
     const projectedRank = isDesc ? higherCount + 1 : lowerCount + 1;
     const userDelta = userVal - avg;
 
@@ -321,7 +393,7 @@ export function renderHandsTab({ vault, mergedHands, state }) {
             value="${userVal.toFixed(1)}"
           />
           <div class="compare-result" id="compare-result-text">
-            実測データ ${rows.length} 名中 <strong>${projectedRank} 位相当</strong>
+            実測データ ${measuredRows.length} 名中 <strong>${projectedRank} 位相当</strong>
             （日本人女性平均 ${avg.toFixed(1)} cm 比 ${userDelta >= 0 ? "+" : ""}${userDelta.toFixed(1)} cm）
           </div>
         </div>
@@ -332,8 +404,8 @@ export function renderHandsTab({ vault, mergedHands, state }) {
 
     rankedHtml = rows.length
       ? rows
-          .map((item, idx) => {
-            const val = item[field];
+          .map(({ h: item, v }, idx) => {
+            const val = v.cm;
             const delta = val - avg;
             const pct = Math.min(100, Math.max(8, ((val - minScale) / (maxScale - minScale)) * 100));
             const rankNum = idx + 1;
@@ -344,16 +416,18 @@ export function renderHandsTab({ vault, mergedHands, state }) {
             <article class="card rank-card" data-detail-type="hand" data-id="${escapeHtml(item.id)}" tabindex="0" role="button">
               <div class="rank-row">
                 <div class="rank-medal ${medalClass}">${rankNum}</div>
+                ${avatarHtml(item.celebrity, profiles, "md")}
                 <div class="rank-info">
                   <h3 class="celebrity-name">${escapeHtml(item.celebrity)}</h3>
                   <div class="badge-row">
                     <span class="badge">${escapeHtml(item.profession || "芸能人")}</span>
                     ${item.heightCm ? `<span class="badge">身長 ${item.heightCm} cm</span>` : ""}
+                    <span class="badge ${{ measured: "badge-success", reported: "badge-accent", converted: "badge-accent", min: "badge-min" }[v.kind]}">${{ measured: "実測", reported: "報告値", converted: "換算値", min: "下限目安" }[v.kind]}</span>
                     ${item.isCustom ? `<span class="badge badge-success">マイ追加</span>` : ""}
                   </div>
                 </div>
                 <div class="rank-metric-col">
-                  <div class="rank-value">${val.toFixed(1)} cm</div>
+                  <div class="rank-value ${v.kind === "min" ? "rank-value-min" : ""}">${valueText(v)}</div>
                   <div class="rank-delta">平均比 ${delta >= 0 ? "+" : ""}${delta.toFixed(1)} cm</div>
                 </div>
               </div>
@@ -367,6 +441,8 @@ export function renderHandsTab({ vault, mergedHands, state }) {
                 <span>${maxScale.toFixed(0)} cm</span>
               </div>
               <p class="card-summary" style="margin-top:8px;">${escapeHtml(item.episode)}</p>
+              ${v.kind === "min" && item.minBasis ? `<p class="min-basis">下限目安の根拠: ${escapeHtml(item.minBasis)}</p>` : ""}
+              ${v.kind === "converted" || v.kind === "reported" ? `<p class="min-basis">${escapeHtml(v.label)}（参考値）</p>` : ""}
               <div class="card-footer-row">
                 <span>${escapeHtml(item.measurementMethod || "公表値")}</span>
                 ${
@@ -379,7 +455,7 @@ export function renderHandsTab({ vault, mergedHands, state }) {
           `;
           })
           .join("")
-      : `<div class="empty-state">該当する数値実測データがまだありません。</div>`;
+      : `<div class="empty-state">該当する数値データがまだありません。</div>`;
   } else if (metric === "ratio") {
     const avgRatio = Number(benchmarks.handToHeightRatioAvgPct) || 10.8;
     const rows = mergedHands
@@ -399,6 +475,7 @@ export function renderHandsTab({ vault, mergedHands, state }) {
             <article class="card rank-card" data-detail-type="hand" data-id="${escapeHtml(item.id)}" tabindex="0" role="button">
               <div class="rank-row">
                 <div class="rank-medal ${medalClass}">${rankNum}</div>
+                ${avatarHtml(item.celebrity, profiles, "md")}
                 <div class="rank-info">
                   <h3 class="celebrity-name">${escapeHtml(item.celebrity)}</h3>
                   <div class="badge-row">
@@ -436,6 +513,7 @@ export function renderHandsTab({ vault, mergedHands, state }) {
         ${[
           { k: "all", l: "すべて" },
           { k: "large", l: "大きめ" },
+          { k: "long_fingers", l: "指長め" },
           { k: "small", l: "小さめ" },
           { k: "average", l: "平均・手比べ" },
         ]
@@ -451,13 +529,18 @@ export function renderHandsTab({ vault, mergedHands, state }) {
           return `
           <article class="card rank-card" data-detail-type="hand" data-id="${escapeHtml(item.id)}" tabindex="0" role="button">
             <div class="card-header-row">
-              <div>
+              ${avatarHtml(item.celebrity, profiles, "md")}
+              <div class="card-header-main">
                 <h3 class="celebrity-name">${escapeHtml(item.celebrity)}</h3>
                 <div class="badge-row">
                   <span class="badge">${escapeHtml(item.profession || "芸能人")}</span>
                   <span class="badge badge-accent">${sizeCategoryLabel(item.sizeCategory)}</span>
+                  ${precisionBadge(item)}
                   ${item.handLengthCm ? `<span class="badge">手長 ${item.handLengthCm.toFixed(1)} cm</span>` : ""}
                   ${item.middleFingerCm ? `<span class="badge">中指 ${item.middleFingerCm.toFixed(1)} cm</span>` : ""}
+                  ${!item.handLengthCm && item.estimatedMinHandCm ? `<span class="badge badge-min">手長 ≥ ${item.estimatedMinHandCm.toFixed(1)} cm</span>` : ""}
+                  ${item.indexFingerCm ? `<span class="badge">人差し指 ${item.indexFingerCm.toFixed(1)} cm</span>` : ""}
+                  ${item.reportedFingerCm ? `<span class="badge">指 ${item.reportedFingerCm.toFixed(1)} cm（報告値）</span>` : ""}
                   ${item.isCustom ? `<span class="badge badge-success">マイ追加</span>` : ""}
                 </div>
               </div>
@@ -501,6 +584,11 @@ export function renderHandsTab({ vault, mergedHands, state }) {
         </button>
         ${
           metric === "handLength" || metric === "middleFinger"
+            ? `<button type="button" class="btn-secondary ${state.includeMin !== false ? "btn-on" : ""}" id="toggle-include-min">下限目安（最低値）も含める: ${state.includeMin !== false ? "ON" : "OFF"}</button>`
+            : ""
+        }
+        ${
+          metric === "handLength" || metric === "middleFinger"
             ? `<button type="button" class="btn-secondary" id="toggle-compare-panel">${state.compareOpen ? "比較を閉じる" : "自分の手と比較"}</button>`
             : ""
         }
@@ -509,7 +597,98 @@ export function renderHandsTab({ vault, mergedHands, state }) {
         : ""
     }
     ${compareHtml}
+    ${metric === "handLength" || metric === "middleFinger" ? `<p class="legend-line"><span class="badge badge-success">実測</span> 公表・計測された数値　<span class="badge badge-accent">報告値/換算値</span> 二次情報・人差し指からの換算　<span class="badge badge-min">下限目安</span> 「大きい」等の証言から保守的に置いた最低値（≥）</p>` : ""}
     ${rankedHtml}
+    ${
+      (vault.watchlist || []).length
+        ? `<div class="section-heading-row"><h2 class="section-heading">調査中リスト</h2><span class="section-caption">一次情報待ち</span></div>
+           <div class="card">${(vault.watchlist || [])
+             .map(
+               (w) => `<div class="log-item"><div class="log-head"><strong>${escapeHtml(w.name)}</strong></div><div class="log-meta">${escapeHtml(w.note)}</div></div>`
+             )
+             .join("")}</div>`
+        : ""
+    }
+  `;
+}
+
+export function renderAptitudeTab({ entries, state, profiles }) {
+  const style = state.aptStyle || "sawasawa";
+  const zone = state.aptZone || "armpit";
+  const ranked = rankCell(entries, style, zone);
+  const styleMeta = STYLES.find((s) => s.key === style);
+  const zoneMeta = ZONES.find((z) => z.key === zone);
+  const top = ranked[0]?.score || 1;
+
+  const matrix = `
+    <div class="apt-matrix" role="group" aria-label="スタイル×部位 マトリクス">
+      <div class="apt-cell apt-corner"></div>
+      ${ZONES.map((z) => `<div class="apt-cell apt-head">${escapeHtml(z.label)}</div>`).join("")}
+      ${STYLES.map(
+        (st) => `
+        <div class="apt-cell apt-head apt-side">${escapeHtml(st.label)}</div>
+        ${ZONES.map((z) => {
+          const best = rankCell(entries, st.key, z.key)[0];
+          const active = st.key === style && z.key === zone;
+          return `<button type="button" class="apt-cell apt-pick ${active ? "active" : ""}" data-apt-cell="${st.key}:${z.key}" aria-pressed="${active}">
+            <span class="apt-pick-name">${escapeHtml(best ? best.entry.name : "—")}</span>
+            <span class="apt-pick-score">${best ? best.score : 0}</span>
+          </button>`;
+        }).join("")}`
+      ).join("")}
+    </div>`;
+
+  return `
+    <div class="reassurance-strip">手の大きさ・指の長さ・手技の素養・くすぐる実績を合成した、編集部独自の推定スコアです（娯楽目的・断定ではありません）</div>
+    <div class="section-heading-row"><h2 class="section-heading">各セルの1位</h2><span class="section-caption">タップで切替</span></div>
+    ${matrix}
+    <div class="segmented-control" role="tablist" aria-label="スタイル">
+      ${STYLES.map((st) => `<button type="button" class="segment-btn ${st.key === style ? "active" : ""}" data-apt-style="${st.key}">${escapeHtml(st.label)}</button>`).join("")}
+    </div>
+    <div class="segmented-control" role="tablist" aria-label="部位" style="margin-top:8px;">
+      ${ZONES.map((z) => `<button type="button" class="segment-btn ${z.key === zone ? "active" : ""}" data-apt-zone="${z.key}">${escapeHtml(z.label)}</button>`).join("")}
+    </div>
+    <div class="apt-selected">
+      <strong>${escapeHtml(styleMeta.label)} × ${escapeHtml(zoneMeta.label)}</strong>
+      <span>${escapeHtml(styleMeta.desc)}。${escapeHtml(zoneMeta.note)}。</span>
+    </div>
+    ${ranked
+      .map(({ rank, entry, score }) => {
+        const f = entry.features;
+        return `
+        <article class="card rank-card" data-detail-type="celeb" data-id="${escapeHtml(entry.name)}" tabindex="0" role="button">
+          <div class="rank-row">
+            <div class="rank-medal ${rank <= 3 ? `rank-${rank}` : ""}">${rank}</div>
+            ${avatarHtml(entry.name, profiles, "md")}
+            <div class="rank-info">
+              <h3 class="celebrity-name">${escapeHtml(entry.name)}</h3>
+              <div class="badge-row">
+                ${precisionBadge(entry.hand)}
+                ${f.hv ? `<span class="badge">手 ${f.hv.kind === "min" ? "≥ " : ""}${f.hv.cm.toFixed(1)} cm</span>` : ""}
+                ${f.fv ? `<span class="badge">指 ${f.fv.kind === "min" ? "≥ " : f.fv.kind === "converted" ? "≈ " : ""}${f.fv.cm.toFixed(1)} cm</span>` : ""}
+                ${entry.tickleCount ? `<span class="badge badge-accent">実績 ${entry.tickleCount}件${entry.maleWorkCount ? `（男性くすぐり作品 ${entry.maleWorkCount}）` : ""}</span>` : ""}
+              </div>
+            </div>
+            <div class="rank-metric-col">
+              <div class="rank-value">${score} pt</div>
+            </div>
+          </div>
+          <div class="scale-bar-wrap" aria-hidden="true"><div class="scale-bar-fill" style="width:${Math.max(6, (score / Math.max(top, 1)) * 100).toFixed(1)}%"></div></div>
+          <p class="card-summary" style="margin-top:8px;">${escapeHtml(entry.reasons[style][zone])}</p>
+        </article>`;
+      })
+      .join("")}
+    <details class="guide-details card" style="margin-top:12px;">
+      <summary>スコアの算出方法</summary>
+      <ol>
+        <li><strong>手の大きさ</strong>：手長（実測 → 下限目安 → 大きさ区分の順）を16.0〜20.5cmで0〜1に換算。</li>
+        <li><strong>指の長さ</strong>：中指（実測）→ 報告値 → 人差し指×1.11の換算 → 下限目安の順。6.8〜9.0cmで0〜1。データがなければ手の大きさ×0.8で推定。</li>
+        <li><strong>手技の素養</strong>：ハンドモデル・ピアノ・牌さばき等、出典付きの特技1件につき+0.34（上限1）。</li>
+        <li><strong>くすぐる実績</strong>：「くすぐる側」の発言・出演実績1件につき+0.5、男性をくすぐる作品は+0.7（上限1）。</li>
+        <li>スタイルごとに重みを変更（さわさわ＝指の長さ重視／こちょこちょ＝実績・指の速さ重視／モミモミ＝手の大きさ重視）。部位で微調整（腋の下＝指の長さ／肋骨＝指の独立性／脇腹＝手の大きさ）。</li>
+        <li>新しく調査された人物・数値は、次回アンロック時に自動で再計算されます。</li>
+      </ol>
+    </details>
   `;
 }
 
@@ -598,18 +777,101 @@ export function renderSettingsTab({ vault, settings, customCount }) {
   `;
 }
 
-export function renderDetailSheet(type, item) {
+function miniMatrixHtml(entry) {
+  if (!entry) return "";
+  return `
+    <div class="mini-matrix" role="table" aria-label="3×3 適性スコア">
+      <div class="mm-cell mm-corner"></div>
+      ${ZONES.map((z) => `<div class="mm-cell mm-head">${escapeHtml(z.label)}</div>`).join("")}
+      ${STYLES.map(
+        (st) => `
+        <div class="mm-cell mm-head mm-side">${escapeHtml(st.label.replace("系", ""))}</div>
+        ${ZONES.map((z) => {
+          const sc = entry.scores[st.key][z.key];
+          return `<div class="mm-cell mm-score" style="--heat:${Math.min(100, sc)}%">${sc}</div>`;
+        }).join("")}`
+      ).join("")}
+    </div>`;
+}
+
+function handPhotoBlock(profile) {
+  const photo = profile && safeHttpUrl(profile.handPhotoUrl);
+  const links = ((profile && profile.handPhotoLinks) || []).filter((l) => safeHttpUrl(l.url));
+  if (!photo && !links.length) {
+    return `<div class="hand-photo-block"><div class="hand-photo-title">手元の写真</div><p class="min-basis">手がはっきり写った写真はまだ見つかっていません。見つかり次第、毎日の自動リサーチで追加します。</p></div>`;
+  }
+  const first = links[0] ? safeHttpUrl(links[0].url) : photo;
+  return `
+    <div class="hand-photo-block">
+      <div class="hand-photo-title">手元の写真・ビジュアル参照</div>
+      ${
+        photo
+          ? `<a class="hand-photo-card" href="${escapeHtml(first)}" target="_blank" rel="noopener noreferrer">
+               <img class="hand-photo-img" src="${escapeHtml(photo)}" alt="手元の写真（出典ページのサムネイル）" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+               <span class="hand-photo-cap">出典ページの写真（手元が写っています）↗</span>
+             </a>`
+          : ""
+      }
+      <div class="hand-link-list">
+        ${links
+          .map(
+            (l) =>
+              `<a class="btn-secondary hand-link" href="${escapeHtml(safeHttpUrl(l.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(l.label)} ↗</a>`
+          )
+          .join("")}
+      </div>
+    </div>`;
+}
+
+function creditLine(profile) {
+  if (!profile || !profile.photoUrl) return "";
+  const url = safeHttpUrl(profile.photoCreditUrl);
+  return `<p class="photo-credit">顔写真: ${
+    url
+      ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(profile.photoCredit || "Wikipedia")}</a>`
+      : escapeHtml(profile.photoCredit || "Wikipedia")
+  }（各ライセンスに従い表示）</p>`;
+}
+
+export function renderDetailSheet(type, item, ctx = {}) {
+  const profile = ctx.profile || null;
+  const entry = ctx.entry || null;
+  const profiles = profile ? { [baseName(item.celebrity || item.name)]: profile } : {};
   const safeUrl = safeHttpUrl(item.sourceUrl);
+  if (type === "celeb" && entry) {
+    return `
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div class="sheet-title-row">
+          ${avatarHtml(entry.name, profiles, "lg")}
+          <div>
+            <h2 class="celebrity-name" style="font-size:1.2rem;">${escapeHtml(entry.name)}</h2>
+            <div class="badge-row">${precisionBadge(entry.hand)}<span class="badge">総合 ${entry.overall} pt</span><span class="badge">くすぐる実績 ${entry.tickleCount}件</span></div>
+          </div>
+        </div>
+        <button type="button" class="sheet-close-btn" id="close-sheet-btn" aria-label="閉じる">✕</button>
+      </div>
+      <div class="sheet-section-title">3×3 適性スコア（スタイル × 部位）</div>
+      ${miniMatrixHtml(entry)}
+      ${entry.hand ? `<p class="card-summary" style="margin-top:12px;">${escapeHtml(entry.hand.episode)}</p>` : ""}
+      ${handPhotoBlock(profile)}
+      ${creditLine(profile)}
+    `;
+  }
   if (type === "tickle") {
     return `
       <div class="sheet-handle"></div>
       <div class="sheet-header">
-        <div>
+        <div class="sheet-title-row">
+          ${avatarHtml(item.celebrity, profiles, "lg")}
+          <div>
           <h2 class="celebrity-name" style="font-size:1.2rem;">${escapeHtml(item.celebrity)}</h2>
           <div class="badge-row">
             <span class="badge">${escapeHtml(item.profession || "芸能人")}</span>
             <span class="badge badge-accent">くすぐる側（能動）</span>
+            ${item.genre === "male_target_work" ? `<span class="badge badge-work">男性くすぐり作品</span>` : ""}
             <span class="badge">相手: ${escapeHtml(item.target || "周囲")}</span>
+          </div>
           </div>
         </div>
         <button type="button" class="sheet-close-btn" id="close-sheet-btn" aria-label="閉じる">✕</button>
@@ -631,30 +893,37 @@ export function renderDetailSheet(type, item) {
             : ""
         }
       </div>
+      ${entry ? `<div class="sheet-section-title">この人の適性スコア（3×3）</div>${miniMatrixHtml(entry)}` : ""}
+      ${profile ? handPhotoBlock(profile) : ""}
+      ${creditLine(profile)}
     `;
   }
 
   return `
     <div class="sheet-handle"></div>
     <div class="sheet-header">
-      <div>
+      <div class="sheet-title-row">
+        ${avatarHtml(item.celebrity, profiles, "lg")}
+        <div>
         <h2 class="celebrity-name" style="font-size:1.2rem;">${escapeHtml(item.celebrity)}</h2>
         <div class="badge-row">
           <span class="badge">${escapeHtml(item.profession || "芸能人")}</span>
           <span class="badge badge-accent">${sizeCategoryLabel(item.sizeCategory)}</span>
+          ${precisionBadge(item)}
           ${item.heightCm ? `<span class="badge">身長 ${item.heightCm.toFixed(1)} cm</span>` : ""}
+        </div>
         </div>
       </div>
       <button type="button" class="sheet-close-btn" id="close-sheet-btn" aria-label="閉じる">✕</button>
     </div>
     <div class="stats-strip" style="margin-top:14px;">
       <div class="stat-cell">
-        <span class="stat-value">${item.handLengthCm ? `${item.handLengthCm.toFixed(1)} cm` : "—"}</span>
+        <span class="stat-value">${valueText(handValue(item, true))}</span>
         <span class="stat-label">手の大きさ</span>
       </div>
       <div class="stat-cell">
-        <span class="stat-value">${item.middleFingerCm ? `${item.middleFingerCm.toFixed(1)} cm` : "—"}</span>
-        <span class="stat-label">中指の長さ</span>
+        <span class="stat-value">${valueText(fingerValue(item, true))}</span>
+        <span class="stat-label">指の長さ</span>
       </div>
       <div class="stat-cell">
         <span class="stat-value">${
@@ -666,6 +935,7 @@ export function renderDetailSheet(type, item) {
       </div>
     </div>
     <p class="card-summary" style="margin-top:14px;font-size:0.95rem;">${escapeHtml(item.episode)}</p>
+    ${item.minBasis ? `<p class="min-basis">下限目安の根拠: ${escapeHtml(item.minBasis)}</p>` : ""}
     <div class="card-footer-row" style="margin-top:14px;">
       <span>計測方法: ${escapeHtml(item.measurementMethod || "—")} ・ 更新: ${formatShortDate(item.updatedAt)}</span>
     </div>
@@ -681,6 +951,9 @@ export function renderDetailSheet(type, item) {
           : ""
       }
     </div>
+    ${entry ? `<div class="sheet-section-title">この人の適性スコア（3×3）</div>${miniMatrixHtml(entry)}` : ""}
+    ${handPhotoBlock(profile)}
+    ${creditLine(profile)}
   `;
 }
 
