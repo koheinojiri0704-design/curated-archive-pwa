@@ -1,8 +1,6 @@
-name: Daily Automated Research
+name: Manual Research (Auto-Update Disabled)
 
 on:
-  schedule:
-    - cron: "0 21 * * *" # 06:00 JST daily
   workflow_dispatch:
     inputs:
       custom_topic:
